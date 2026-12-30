@@ -1,0 +1,9 @@
+{
+  "appId": "com.bammanbo.bookshelf",
+  "appName": "우리집 책장",
+  "webDir": "public",
+  "ios": {
+    "contentInset": "never",
+    "scheme": "App"
+  }
+}

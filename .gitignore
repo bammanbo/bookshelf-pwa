@@ -1,0 +1,19 @@
+# dependencies
+node_modules/
+
+# local env files (Vercel 환경변수로 등록하세요)
+.env
+.env.local
+.env.*.local
+
+# Vercel CLI local state
+.vercel/
+
+# Capacitor iOS project (GitHub Actions가 매 빌드마다 새로 생성합니다)
+ios/
+build/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log

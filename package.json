@@ -1,0 +1,23 @@
+{
+  "name": "bookshelf-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "우리집 책장 — 내 책을 커버플로우와 원목 책장으로 꽂아 두는 공개 배포용 PWA (localStorage + Kakao 책 검색 API + Open Library 폴백) 및 SideStore용 iOS 앱(Capacitor) 프로젝트",
+  "license": "MIT",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "npx vercel dev",
+    "deploy": "npx vercel --prod",
+    "test": "node --test tests/",
+    "cap:sync": "npx cap sync ios",
+    "cap:add:ios": "npx cap add ios",
+    "cap:open:ios": "npx cap open ios"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/ios": "8.7.2"
+  }
+}
