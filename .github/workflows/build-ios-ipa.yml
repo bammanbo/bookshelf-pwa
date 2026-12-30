@@ -1,0 +1,126 @@
+name: Build iOS IPA (Unsigned)
+
+# SideStore / AltStore 에서 설치할 수 있는 서명 없는(.ipa) 아이폰 앱을
+# GitHub의 무료 macOS 러너에서 자동으로 빌드합니다.
+# - main 브랜치에 웹/앱 설정이 푸시되면 자동 실행
+# - Actions 탭에서 "Run workflow" 로 수동 실행도 가능
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "public/**"
+      - "capacitor.config.json"
+      - "package.json"
+      - "scripts/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios-ipa:
+    name: Build Bookshelf-unsigned.ipa
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install npm dependencies (Capacitor)
+        run: npm install --no-audit --no-fund
+
+      - name: Verify app icon (1024x1024, RGB, no alpha)
+        run: |
+          python3 - <<'PY'
+          import pathlib, struct, sys
+          p = pathlib.Path("public/icons/icon-1024.png")
+          if not p.is_file():
+              sys.exit("public/icons/icon-1024.png not found")
+          head = p.read_bytes()[:33]
+          if head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+              sys.exit("public/icons/icon-1024.png is not a PNG")
+          w, h, depth, ctype = struct.unpack(">IIBB", head[16:26])
+          print(f"icon-1024.png: {w}x{h}, bit depth {depth}, colour type {ctype}")
+          if (w, h) != (1024, 1024) or ctype != 2:
+              sys.exit("icon-1024.png must be 1024x1024 RGB (colour type 2, no alpha)")
+          PY
+
+      - name: Add iOS platform (Capacitor, Swift Package Manager)
+        run: |
+          if [ ! -d ios/App/App.xcodeproj ]; then
+            npx cap add ios
+          fi
+
+      - name: Sync web assets into the iOS project
+        run: npx cap sync ios
+
+      - name: Patch Info.plist permissions and app icon
+        run: python3 scripts/patch-ios.py
+
+      - name: Resolve Swift package dependencies (capacitor-swift-pm)
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -destination 'generic/platform=iOS'
+
+      - name: Build unsigned iPhoneOS app
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            ENABLE_BITCODE=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP_PATH/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSCameraUsageDescription" "$APP_PATH/Info.plist"
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/App.app
+          (cd build/ipa && zip -qry ../Bookshelf-unsigned.ipa Payload)
+          ls -lh build/Bookshelf-unsigned.ipa
+          {
+            echo "### Bookshelf-unsigned.ipa ready"
+            echo ""
+            echo "- file: \`Bookshelf-unsigned.ipa\` ($(du -h build/Bookshelf-unsigned.ipa | cut -f1))"
+            echo "- bundle id: \`com.bammanbo.bookshelf\`"
+            echo "- display name: 우리집 책장"
+            echo "- commit: \`${{ github.sha }}\`"
+            echo ""
+            echo "Download **Bookshelf-unsigned-ipa** from the Artifacts section of this run, unzip it, and open the \`.ipa\` with SideStore on your iPhone."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Bookshelf-unsigned-ipa
+          path: build/Bookshelf-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
